@@ -129,6 +129,34 @@ teardown() {
   fi
 }
 
+# Copy the script with its Homebrew prefixes moved under $HOME, so the result
+# does not depend on whether azure-cli is installed on this machine.
+script_with_test_homebrew() {
+  local copy="$BATS_TEST_TMPDIR/zscaler-mac.sh"
+  sed -e "s#\"/opt/homebrew/#\"$HOME/opt/homebrew/#g" -e "s#\"/usr/local/#\"$HOME/usr/local/#g" ./zscaler-mac.sh > "$copy"
+  chmod +x "$copy"
+  echo "$copy"
+}
+
+@test "azure-cli finds the Homebrew cask installation" {
+  local script prefix certifi
+  script="$(script_with_test_homebrew)"
+
+  for prefix in opt/homebrew usr/local; do
+    certifi="$HOME/$prefix/Caskroom/azure-cli/2.94.1/libexec/lib/python3.14/site-packages/certifi"
+    mkdir -p "$certifi"
+    echo "Mock CA Bundle" > "$certifi/cacert.pem"
+
+    run "$script" --azure-cli
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Found Azure CLI Python at: $HOME/$prefix/Caskroom/"* ]]
+    grep -qF "Mock CA Bundle" "$ZSCALER_DIR/azure-cacert.pem"
+    grep -qF "Mock Zscaler Root Certificate" "$ZSCALER_DIR/azure-cacert.pem"
+
+    rm -rf "${HOME:?}/$prefix"
+  done
+}
+
 # Tests for profile updates
 @test "profile update adds environment variables in dry run" {
   run ./zscaler-mac.sh --dry-run --profile

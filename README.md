@@ -46,10 +46,15 @@ From Azure:
 /usr/local/Cellar/azure-cli/<cliversion>/libexec/lib/python<version>/site-packages/certifi/cacert.pem
 ```
 
-- this was not the case when brew was installed under `/opt`, hence the need for this array
+- this was not the case when brew was installed under `/opt`, or since Homebrew moved azure-cli to a cask (kept under `Caskroom`), hence the need for this array
 
 ```shell
-HOMEBREW_PATHS=("/opt/homebrew/Cellar/azure-cli" "/usr/local/Cellar/azure-cli")
+HOMEBREW_PATHS=(
+  "/opt/homebrew/Cellar/azure-cli"
+  "/usr/local/Cellar/azure-cli"
+  "/opt/homebrew/Caskroom/azure-cli"
+  "/usr/local/Caskroom/azure-cli"
+)
 ```
 
 From Zscaler:

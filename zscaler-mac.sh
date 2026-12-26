@@ -217,7 +217,13 @@ execute_cmd() {
 
 if [[ $INSTALL_AZURE -eq 1 ]]; then
   # Check both common Homebrew locations for Azure CLI
-  HOMEBREW_PATHS=("/opt/homebrew/Cellar/azure-cli" "/usr/local/Cellar/azure-cli")
+  # (Cellar: the former formula; Caskroom: the cask that replaced it)
+  HOMEBREW_PATHS=(
+    "/opt/homebrew/Cellar/azure-cli"
+    "/usr/local/Cellar/azure-cli"
+    "/opt/homebrew/Caskroom/azure-cli"
+    "/usr/local/Caskroom/azure-cli"
+  )
 
   AZURE_PYTHON_PATH=""
   for brew_path in "${HOMEBREW_PATHS[@]}"; do
