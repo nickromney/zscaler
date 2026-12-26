@@ -183,6 +183,41 @@ script_with_test_homebrew() {
   done
 }
 
+@test "azure-cli fails when the bundle cannot be copied or appended to" {
+  local script certifi="$HOME/opt/homebrew/Caskroom/azure-cli/2.94.1/libexec/lib/python3.14/site-packages/certifi"
+  script="$(script_with_test_homebrew)"
+  mkdir -p "$certifi"
+  echo "Mock CA Bundle" > "$certifi/cacert.pem"
+  touch "$ZSCALER_DIR/azure-cacert.pem"
+  chmod 444 "$ZSCALER_DIR/azure-cacert.pem"
+
+  # cp fails
+  run env SHELL="/bin/zsh" "$script" --azure-cli --profile
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Certificate bundle created"* ]]
+  [ ! -s "$HOME/.zshrc" ]
+
+  # cp succeeds, the first append fails
+  mock_command "cp" 0
+  run "$script" --azure-cli
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Certificate bundle created"* ]]
+
+  # the certificate cannot be read, so appending it fails
+  rm -f "$MOCK_BIN_DIR/cp" "$ZSCALER_DIR/azure-cacert.pem"
+  chmod 000 "$ZSCALER_DIR/ZscalerRootCertificate.crt"
+  run "$script" --azure-cli
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Certificate bundle created"* ]]
+}
+
+@test "profile update fails when the profile cannot be written" {
+  chmod 444 "$HOME/.zshrc"
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 1 ]
+  [[ "$output" != *"Added environment variable"* ]]
+}
+
 # Tests for profile updates
 @test "profile update adds environment variables in dry run" {
   run ./zscaler-mac.sh --dry-run --profile

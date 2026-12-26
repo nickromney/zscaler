@@ -168,7 +168,10 @@ append_line() {
     echo "[DRY RUN] Would append line to: $target"
     [[ -n "$msg" ]] && echo "[DRY RUN] $msg"
   else
-    printf "%s\n" "$line" >> "$target"
+    if ! printf "%s\n" "$line" >> "$target"; then
+      echo "Error: Could not write to: $target"
+      exit 1
+    fi
     [[ -n "$msg" ]] && echo "$msg"
   fi
 }
@@ -182,7 +185,10 @@ append_file() {
     echo "[DRY RUN] Would append file: $source -> $target"
     [[ -n "$msg" ]] && echo "[DRY RUN] $msg"
   else
-    cat "$source" >> "$target"
+    if ! cat "$source" >> "$target"; then
+      echo "Error: Could not append $source to: $target"
+      exit 1
+    fi
     [[ -n "$msg" ]] && echo "$msg"
   fi
 }
@@ -223,7 +229,10 @@ execute_cmd() {
     printf "\n"
     [[ -n "$msg" ]] && echo "[DRY RUN] $msg"
   else
-    "$@"
+    if ! "$@"; then
+      echo "Error: Command failed: $*"
+      exit 1
+    fi
     [[ -n "$msg" ]] && echo "$msg"
   fi
 }
