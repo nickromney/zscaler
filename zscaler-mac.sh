@@ -46,6 +46,19 @@ check_zscaler_setup() {
       exit 1
     fi
   fi
+
+  # The exports written by --profile all point at this bundle
+  if [[ $UPDATE_PROFILE -eq 1 ]] && [ ! -f "$ZSCALER_BUNDLE" ]; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "[DRY RUN] Warning: Zscaler CA bundle not found at: $ZSCALER_BUNDLE"
+      echo "[DRY RUN] In actual run, this would fail. Please ensure Zscaler certificates are installed."
+      return 0
+    else
+      echo "Error: Zscaler CA bundle not found at: $ZSCALER_BUNDLE"
+      echo "Please run the Zscaler certificate setup first"
+      exit 1
+    fi
+  fi
 }
 
 usage() {

@@ -82,6 +82,32 @@ teardown() {
   [[ "$output" =~ "Error: Zscaler certificate not found" ]]
 }
 
+@test "profile update fails when the CA bundle is missing (not dry-run)" {
+  rm -f "$ZSCALER_DIR/zscalerCAbundle.pem"
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Error: Zscaler CA bundle not found at: $ZSCALER_DIR/zscalerCAbundle.pem"* ]]
+  [ ! -s "$HOME/.zshrc" ]
+}
+
+@test "profile update warns in dry-run when the CA bundle is missing" {
+  rm -f "$ZSCALER_DIR/zscalerCAbundle.pem"
+  run ./zscaler-mac.sh --dry-run --profile
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"[DRY RUN] Warning: Zscaler CA bundle not found"* ]]
+}
+
+@test "azure-cli alone does not need the CA bundle" {
+  local script certifi="$HOME/opt/homebrew/Caskroom/azure-cli/2.94.1/libexec/lib/python3.14/site-packages/certifi"
+  script="$(script_with_test_homebrew)"
+  mkdir -p "$certifi"
+  echo "Mock CA Bundle" > "$certifi/cacert.pem"
+  rm -f "$ZSCALER_DIR/zscalerCAbundle.pem"
+
+  run "$script" --azure-cli
+  [ "$status" -eq 0 ]
+}
+
 # Tests for dry run mode
 @test "dry run mode doesn't make changes" {
   # Create a mock az command
@@ -190,6 +216,7 @@ script_with_test_homebrew() {
 
   mkdir -p "$injected_home/.zscalerCerts"
   printf "%s\n" "-----BEGIN CERTIFICATE-----" "Mock Zscaler Root Certificate" "-----END CERTIFICATE-----" > "$injected_home/.zscalerCerts/ZscalerRootCertificate.crt"
+  cp "$ZSCALER_DIR/zscalerCAbundle.pem" "$injected_home/.zscalerCerts/"
   touch "$injected_home/.zshrc"
 
   run env HOME="$injected_home" SHELL="/bin/zsh" ./zscaler-mac.sh --profile
