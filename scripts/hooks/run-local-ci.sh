@@ -42,10 +42,12 @@ export ZSCALER_LOCAL_CI_IN_PROGRESS=1
 failed_gate=""
 
 # shellcheck disable=SC2038 # Keep this command aligned with the existing GitHub Actions workflow.
+if ! find _test -name "*.bash" -o -name "*.bats" | xargs shellcheck; then
+  hook_warn "test shellcheck findings are advisory to match GitHub Actions"
+fi
+
 if ! shellcheck zscaler-mac.sh; then
   failed_gate="shellcheck zscaler-mac.sh"
-elif ! find _test -name "*.bash" -o -name "*.bats" | xargs shellcheck; then
-  hook_warn "test shellcheck findings are advisory to match GitHub Actions"
 elif ! ./_test/run_tests.sh; then
   failed_gate="./_test/run_tests.sh"
 elif ! ./zscaler-mac.sh --help >/dev/null; then

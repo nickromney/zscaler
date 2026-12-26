@@ -225,3 +225,21 @@ script_with_test_homebrew() {
   [[ "$output" =~ "Unknown option" ]]
 }
 
+# Tests for the pre-push gate
+@test "pre-push gate runs the tests when advisory shellcheck has findings" {
+  local repo="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$repo/_test"
+  cp -R scripts zscaler-mac.sh "$repo/"
+  touch "$repo/_test/example.bats"
+  printf '#!/bin/sh\necho "suite ran"\nexit 1\n' > "$repo/_test/run_tests.sh"
+  # Stub shellcheck: clean for the script, findings for the test files
+  # shellcheck disable=SC2016
+  printf '#!/bin/sh\n[ "$1" = zscaler-mac.sh ]\n' > "$MOCK_BIN_DIR/shellcheck"
+  chmod +x "$repo/_test/run_tests.sh" "$MOCK_BIN_DIR/shellcheck"
+
+  run env -u ZSCALER_LOCAL_CI_IN_PROGRESS -u ZSCALER_SKIP_HOOKS "$repo/scripts/hooks/run-local-ci.sh" --execute
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"findings are advisory"* ]]
+  [[ "$output" == *"suite ran"* ]]
+  [[ "$output" == *"pre-push gate failed: ./_test/run_tests.sh"* ]]
+}
