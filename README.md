@@ -134,7 +134,7 @@ Or if you need to have a profile file which works on machines which may not have
 if [ -d "$HOME/.zscalerCerts" ]; then
   export AWS_CA_BUNDLE="$HOME/.zscalerCerts/zscalerCAbundle.pem"
   export CURL_CA_BUNDLE="$HOME/.zscalerCerts/zscalerCAbundle.pem"
-  export GIT_SSL_CAPATH="$HOME/.zscalerCerts/zscalerCAbundle.pem"
+  export GIT_SSL_CAINFO="$HOME/.zscalerCerts/zscalerCAbundle.pem"
   export NODE_EXTRA_CA_CERTS="$HOME/.zscalerCerts/zscalerCAbundle.pem"
   export REQUESTS_CA_BUNDLE="$HOME/.zscalerCerts/azure-cacert.pem"
   export SSL_CERT_FILE="$HOME/.zscalerCerts/zscalerCAbundle.pem"

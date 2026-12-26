@@ -199,6 +199,12 @@ script_with_test_homebrew() {
   grep -qF "export SSL_CERT_FILE=" "$injected_home/.zshrc"
 }
 
+@test "profile update sets GIT_SSL_CAINFO to the CA bundle" {
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  grep -qxF "export GIT_SSL_CAINFO=$ZSCALER_DIR/zscalerCAbundle.pem" "$HOME/.zshrc"
+}
+
 # Integration tests
 @test "script completes successfully with profile option in dry run" {
   run ./zscaler-mac.sh --dry-run --profile
