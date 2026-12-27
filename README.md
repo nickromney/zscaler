@@ -20,7 +20,7 @@ which had installed the binary into `/opt/homebrew/bin/brew`
 
 ### Azure CLI installation via homebrew
 
-Install Azure CLI [via homebrew](https://formulae.brew.sh/formula/azure-cli#default) by running
+Install Azure CLI [via homebrew](https://formulae.brew.sh/cask/azure-cli) by running
 
 ```shell
 brew install azure-cli
@@ -50,12 +50,14 @@ From Azure:
 
 ```shell
 HOMEBREW_PATHS=(
-  "/opt/homebrew/Cellar/azure-cli"
-  "/usr/local/Cellar/azure-cli"
   "/opt/homebrew/Caskroom/azure-cli"
   "/usr/local/Caskroom/azure-cli"
+  "/opt/homebrew/Cellar/azure-cli"
+  "/usr/local/Cellar/azure-cli"
 )
 ```
+
+The script uses the newest version in the first of these that has a usable `cacert.pem`.
 
 From Zscaler:
 
@@ -71,15 +73,17 @@ From Zscaler:
 
 ## Local validation
 
-Install the local Git hooks with:
+Install the tools, then the local Git hooks:
 
 ```shell
+brew install lefthook shellcheck bats-core
 lefthook install
 ```
 
 The pre-commit hook runs fast ShellCheck validation for staged shell files. The
 pre-push hook runs the same checks as GitHub Actions: ShellCheck, the Bats test
-suite, help output, and the dry-run path.
+suite, help output, and the dry-run path. The dry run needs `azure-cli` installed
+with Homebrew. To run only the tests, use `./_test/run_tests.sh`.
 
 Skip a hook only when you have a reason:
 

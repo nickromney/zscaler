@@ -38,7 +38,7 @@ bats _test/zscaler-mac.bats --verbose-run
 ./zscaler-mac.sh --help
 
 # Dry run (preview changes)
-./zscaler-mac.sh --dry-run
+./zscaler-mac.sh --dry-run --azure-cli --profile
 
 # Create Azure CLI certificate bundle
 ./zscaler-mac.sh --azure-cli
