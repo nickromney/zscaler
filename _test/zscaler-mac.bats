@@ -110,12 +110,14 @@ teardown() {
 
 # Tests for dry run mode
 @test "dry run mode doesn't make changes" {
-  # Create a mock az command
-  mock_command "az" 0
-  
-  run ./zscaler-mac.sh --dry-run --azure-cli --profile
+  local script
+  script="$(script_with_test_homebrew)"
+  make_azure_cli opt/homebrew/Caskroom 2.94.1 "Mock CA Bundle"
+
+  run env SHELL="/bin/zsh" "$script" --dry-run --azure-cli --profile
   [ "$status" -eq 0 ]
-  [[ "$output" =~ \[DRY\ RUN\] ]]
+  [[ "$output" == *"[DRY RUN] Would execute: cp $HOME/opt/homebrew/Caskroom/"* ]]
+  [[ "$output" == *"[DRY RUN] Added environment variable REQUESTS_CA_BUNDLE"* ]]
   
   # Check that no actual changes were made
   [ ! -f "$HOME/.zscalerCerts/azure-cacert.pem" ]
@@ -125,36 +127,6 @@ teardown() {
 }
 
 # Tests for Azure CLI certificate bundle
-@test "azure-cli creates certificate bundle in dry run" {
-  # Create mock Azure CLI installation
-  mkdir -p "$HOME/homebrew/Cellar/azure-cli/2.50.0/libexec/lib/python3.11/site-packages/certifi"
-  echo "-----BEGIN CERTIFICATE-----" > "$HOME/homebrew/Cellar/azure-cli/2.50.0/libexec/lib/python3.11/site-packages/certifi/cacert.pem"
-  echo "Mock CA Bundle" >> "$HOME/homebrew/Cellar/azure-cli/2.50.0/libexec/lib/python3.11/site-packages/certifi/cacert.pem" 
-  echo "-----END CERTIFICATE-----" >> "$HOME/homebrew/Cellar/azure-cli/2.50.0/libexec/lib/python3.11/site-packages/certifi/cacert.pem"
-  
-  # Mock the find command to return our test path
-  export HOMEBREW_PATHS=("$HOME/homebrew/Cellar/azure-cli")
-  
-  run ./zscaler-mac.sh --dry-run --azure-cli
-  [ "$status" -eq 0 ]
-  [[ "$output" =~ "Would execute" ]] || [[ "$output" =~ "certificate bundle created" ]]
-}
-
-@test "azure-cli works with real or mocked installation" {
-  # This test will pass whether Azure CLI is installed or not
-  run ./zscaler-mac.sh --dry-run --azure-cli
-  
-  # If Azure CLI is found, it should succeed
-  if [[ "$output" =~ "Found Azure CLI Python" ]]; then
-    [ "$status" -eq 0 ]
-    [[ "$output" =~ "Would execute" ]] || [[ "$output" =~ "certificate bundle created" ]]
-  else
-    # If not found, it should fail with appropriate message
-    [ "$status" -eq 1 ]
-    [[ "$output" =~ "Could not find Azure CLI Python installation" ]]
-  fi
-}
-
 # Copy the script with its Homebrew prefixes moved under $HOME, so the result
 # does not depend on whether azure-cli is installed on this machine.
 script_with_test_homebrew() {
@@ -181,6 +153,73 @@ script_with_test_homebrew() {
 
     rm -rf "${HOME:?}/$prefix"
   done
+}
+
+# Make an Azure CLI installation under $HOME: <Homebrew folder> <version> <bundle text>
+make_azure_cli() {
+  local certifi="$HOME/$1/azure-cli/$2/libexec/lib/python3.14/site-packages/certifi"
+  mkdir -p "$certifi"
+  [ -z "$3" ] || echo "$3" > "$certifi/cacert.pem"
+}
+
+@test "azure-cli passes over installations without a usable bundle" {
+  local script broken
+  script="$(script_with_test_homebrew)"
+
+  for broken in opt/homebrew/Caskroom usr/local/Caskroom opt/homebrew/Cellar; do
+    make_azure_cli "$broken" 2.99.0 ""                       # no bundle
+    make_azure_cli "$broken" 2.98.0 "unreadable"
+    chmod 000 "$HOME/$broken/azure-cli/2.98.0/libexec/lib/python3.14/site-packages/certifi/cacert.pem"
+    make_azure_cli "$broken" 2.97.0 ""
+    : > "$HOME/$broken/azure-cli/2.97.0/libexec/lib/python3.14/site-packages/certifi/cacert.pem"
+    mkdir -p "$HOME/$broken/azure-cli/2.96.0/libexec/lib/python3.14/site-packages/pip/_vendor/certifi"
+    echo "pip's own" > "$HOME/$broken/azure-cli/2.96.0/libexec/lib/python3.14/site-packages/pip/_vendor/certifi/cacert.pem"
+  done
+  run "$script" --azure-cli
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Could not find Azure CLI Python installation with a certificate bundle"* ]]
+  [ ! -e "$ZSCALER_DIR/azure-cacert.pem" ]
+
+  make_azure_cli usr/local/Cellar 2.50.0 "last place"
+  run "$script" --azure-cli
+  [ "$status" -eq 0 ]
+  grep -qx "last place" "$ZSCALER_DIR/azure-cacert.pem"
+
+  # the same location as the broken ones, and an older version than them
+  make_azure_cli opt/homebrew/Cellar 2.9.0 "beside broken ones"
+  run "$script" --azure-cli
+  [ "$status" -eq 0 ]
+  grep -qx "beside broken ones" "$ZSCALER_DIR/azure-cacert.pem"
+}
+
+@test "azure-cli uses the newest version, and the cask before the old formula" {
+  local script
+  script="$(script_with_test_homebrew)"
+  make_azure_cli opt/homebrew/Cellar 2.90.0 "formula"
+  make_azure_cli opt/homebrew/Caskroom 2.94.1 "cask 2.94.1"
+  make_azure_cli opt/homebrew/Caskroom 2.100.0 "cask 2.100.0"
+
+  run "$script" --azure-cli
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Found Azure CLI Python at: $HOME/opt/homebrew/Caskroom/azure-cli/2.100.0/libexec/lib/python3.14"* ]]
+  grep -qx "cask 2.100.0" "$ZSCALER_DIR/azure-cacert.pem"
+}
+
+@test "running twice changes nothing the second time" {
+  local script
+  script="$(script_with_test_homebrew)"
+  make_azure_cli opt/homebrew/Caskroom 2.94.1 "Mock CA Bundle"
+
+  run env SHELL="/bin/zsh" "$script" --azure-cli --profile
+  [ "$status" -eq 0 ]
+  grep -qx "export REQUESTS_CA_BUNDLE=$ZSCALER_DIR/azure-cacert.pem" "$HOME/.zshrc"
+  cp "$HOME/.zshrc" "$HOME/first-profile"
+  cp "$ZSCALER_DIR/azure-cacert.pem" "$HOME/first-bundle"
+
+  run env SHELL="/bin/zsh" "$script" --azure-cli --profile
+  [ "$status" -eq 0 ]
+  cmp "$HOME/.zshrc" "$HOME/first-profile"
+  cmp "$ZSCALER_DIR/azure-cacert.pem" "$HOME/first-bundle"
 }
 
 @test "azure-cli fails when the bundle cannot be copied or appended to" {
