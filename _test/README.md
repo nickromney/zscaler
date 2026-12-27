@@ -52,9 +52,9 @@ shellcheck zscaler-mac.sh _test/*.bats _test/helpers/*.bash
 shfmt -w zscaler-mac.sh _test/*.bats _test/helpers/*.bash
 
 # Test script modes
-./zscaler-mac.sh --dry-run          # Dry run mode
+./zscaler-mac.sh --dry-run --profile  # Preview the profile changes
 ./zscaler-mac.sh --help             # Show help
-./zscaler-mac.sh --dry-run --azure-cli --profile  # Test all features
+./zscaler-mac.sh --dry-run --azure-cli --profile  # Preview everything
 ```
 
 ## Test Structure
@@ -92,7 +92,8 @@ count=$(get_mock_call_count "command")
 
 ### Common Mocks Used
 
-- `mock_command "az"` - Simulates Azure CLI
+- `mock_command "cp"` - Makes a copy appear to succeed
+- `make_azure_cli` - Creates a Homebrew Azure CLI installation under the test home
 
 ## Test Coverage
 

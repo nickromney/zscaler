@@ -17,7 +17,7 @@ ENV_NAMES=(
   "SSL_CERT_FILE"
   "CURL_CA_BUNDLE"
   "NODE_EXTRA_CA_CERTS"
-  "GIT_SSL_CAPATH"
+  "GIT_SSL_CAINFO"
   "AWS_CA_BUNDLE"
 )
 
@@ -42,6 +42,19 @@ check_zscaler_setup() {
       return 0
     else
       echo "Error: Zscaler certificate not found at: $ZSCALER_CERT"
+      echo "Please run the Zscaler certificate setup first"
+      exit 1
+    fi
+  fi
+
+  # The exports written by --profile all point at this bundle
+  if [[ $UPDATE_PROFILE -eq 1 ]] && [ ! -f "$ZSCALER_BUNDLE" ]; then
+    if [[ $DRY_RUN -eq 1 ]]; then
+      echo "[DRY RUN] Warning: Zscaler CA bundle not found at: $ZSCALER_BUNDLE"
+      echo "[DRY RUN] In actual run, this would fail. Please ensure Zscaler certificates are installed."
+      return 0
+    else
+      echo "Error: Zscaler CA bundle not found at: $ZSCALER_BUNDLE"
       echo "Please run the Zscaler certificate setup first"
       exit 1
     fi
@@ -155,7 +168,10 @@ append_line() {
     echo "[DRY RUN] Would append line to: $target"
     [[ -n "$msg" ]] && echo "[DRY RUN] $msg"
   else
-    printf "%s\n" "$line" >> "$target"
+    if ! printf "%s\n" "$line" >> "$target"; then
+      echo "Error: Could not write to: $target"
+      exit 1
+    fi
     [[ -n "$msg" ]] && echo "$msg"
   fi
 }
@@ -169,7 +185,10 @@ append_file() {
     echo "[DRY RUN] Would append file: $source -> $target"
     [[ -n "$msg" ]] && echo "[DRY RUN] $msg"
   else
-    cat "$source" >> "$target"
+    if ! cat "$source" >> "$target"; then
+      echo "Error: Could not append $source to: $target"
+      exit 1
+    fi
     [[ -n "$msg" ]] && echo "$msg"
   fi
 }
@@ -210,39 +229,47 @@ execute_cmd() {
     printf "\n"
     [[ -n "$msg" ]] && echo "[DRY RUN] $msg"
   else
-    "$@"
+    if ! "$@"; then
+      echo "Error: Command failed: $*"
+      exit 1
+    fi
     [[ -n "$msg" ]] && echo "$msg"
   fi
 }
 
-if [[ $INSTALL_AZURE -eq 1 ]]; then
-  # Check both common Homebrew locations for Azure CLI
-  HOMEBREW_PATHS=("/opt/homebrew/Cellar/azure-cli" "/usr/local/Cellar/azure-cli")
+# Print the certifi bundle of the newest Azure CLI in the first location that
+# has one. Leftovers of an old installation, without a usable bundle, are passed over.
+find_certifi_bundle() {
+  local brew_path bundle
 
-  AZURE_PYTHON_PATH=""
-  for brew_path in "${HOMEBREW_PATHS[@]}"; do
-    if [ -d "$brew_path" ]; then
-      FOUND_PATH=$(find "$brew_path" -name "python*" -type d | grep "libexec/lib/python" | head -n 1)
-      if [ -n "$FOUND_PATH" ]; then
-        AZURE_PYTHON_PATH="$FOUND_PATH"
-        echo "Found Azure CLI Python at: $AZURE_PYTHON_PATH"
-        break
+  for brew_path in "$@"; do
+    [ -d "$brew_path" ] || continue
+    while IFS= read -r bundle; do
+      if [ -s "$bundle" ] && [ -r "$bundle" ]; then
+        printf "%s\n" "$bundle"
+        return
       fi
-    fi
+    done < <(find -H "$brew_path" -path "*/libexec/lib/python*/site-packages/certifi/cacert.pem" 2>/dev/null | sort -rV)
   done
+}
 
-  if [ -z "$AZURE_PYTHON_PATH" ]; then
-    echo "Could not find Azure CLI Python installation in any known Homebrew location"
+if [[ $INSTALL_AZURE -eq 1 ]]; then
+  # Homebrew locations for Azure CLI, current ones first
+  # (Caskroom: the cask; Cellar: the former formula that it replaced)
+  HOMEBREW_PATHS=(
+    "/opt/homebrew/Caskroom/azure-cli"
+    "/usr/local/Caskroom/azure-cli"
+    "/opt/homebrew/Cellar/azure-cli"
+    "/usr/local/Cellar/azure-cli"
+  )
+
+  CERTIFI_PATH=$(find_certifi_bundle "${HOMEBREW_PATHS[@]}")
+  if [ -z "$CERTIFI_PATH" ]; then
+    echo "Could not find Azure CLI Python installation with a certificate bundle in any known Homebrew location:"
+    printf "  %s\n" "${HOMEBREW_PATHS[@]}"
     exit 1
   fi
-
-  # Get certifi's cacert.pem path
-  CERTIFI_PATH="$AZURE_PYTHON_PATH/site-packages/certifi/cacert.pem"
-
-  if [ ! -f "$CERTIFI_PATH" ]; then
-    echo "Could not find certifi's cacert.pem at $CERTIFI_PATH"
-    exit 1
-  fi
+  echo "Found Azure CLI Python at: ${CERTIFI_PATH%/site-packages/certifi/cacert.pem}"
 
   # Create the Azure bundle
   execute_cmd "Copied original certificate bundle to: $AZURE_BUNDLE" cp "$CERTIFI_PATH" "$AZURE_BUNDLE"

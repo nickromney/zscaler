@@ -20,7 +20,7 @@ which had installed the binary into `/opt/homebrew/bin/brew`
 
 ### Azure CLI installation via homebrew
 
-Install Azure CLI [via homebrew](https://formulae.brew.sh/formula/azure-cli#default) by running
+Install Azure CLI [via homebrew](https://formulae.brew.sh/cask/azure-cli) by running
 
 ```shell
 brew install azure-cli
@@ -46,11 +46,18 @@ From Azure:
 /usr/local/Cellar/azure-cli/<cliversion>/libexec/lib/python<version>/site-packages/certifi/cacert.pem
 ```
 
-- this was not the case when brew was installed under `/opt`, hence the need for this array
+- this was not the case when brew was installed under `/opt`, or since Homebrew moved azure-cli to a cask (kept under `Caskroom`), hence the need for this array
 
 ```shell
-HOMEBREW_PATHS=("/opt/homebrew/Cellar/azure-cli" "/usr/local/Cellar/azure-cli")
+HOMEBREW_PATHS=(
+  "/opt/homebrew/Caskroom/azure-cli"
+  "/usr/local/Caskroom/azure-cli"
+  "/opt/homebrew/Cellar/azure-cli"
+  "/usr/local/Cellar/azure-cli"
+)
 ```
+
+The script uses the newest version in the first of these that has a usable `cacert.pem`.
 
 From Zscaler:
 
@@ -66,15 +73,17 @@ From Zscaler:
 
 ## Local validation
 
-Install the local Git hooks with:
+Install the tools, then the local Git hooks:
 
 ```shell
+brew install lefthook shellcheck bats-core
 lefthook install
 ```
 
 The pre-commit hook runs fast ShellCheck validation for staged shell files. The
 pre-push hook runs the same checks as GitHub Actions: ShellCheck, the Bats test
-suite, help output, and the dry-run path.
+suite, help output, and the dry-run path. The dry run needs `azure-cli` installed
+with Homebrew. To run only the tests, use `./_test/run_tests.sh`.
 
 Skip a hook only when you have a reason:
 
@@ -129,7 +138,7 @@ Or if you need to have a profile file which works on machines which may not have
 if [ -d "$HOME/.zscalerCerts" ]; then
   export AWS_CA_BUNDLE="$HOME/.zscalerCerts/zscalerCAbundle.pem"
   export CURL_CA_BUNDLE="$HOME/.zscalerCerts/zscalerCAbundle.pem"
-  export GIT_SSL_CAPATH="$HOME/.zscalerCerts/zscalerCAbundle.pem"
+  export GIT_SSL_CAINFO="$HOME/.zscalerCerts/zscalerCAbundle.pem"
   export NODE_EXTRA_CA_CERTS="$HOME/.zscalerCerts/zscalerCAbundle.pem"
   export REQUESTS_CA_BUNDLE="$HOME/.zscalerCerts/azure-cacert.pem"
   export SSL_CERT_FILE="$HOME/.zscalerCerts/zscalerCAbundle.pem"
