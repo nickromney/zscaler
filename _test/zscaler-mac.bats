@@ -306,6 +306,105 @@ make_azure_cli() {
   grep -qxF "export GIT_SSL_CAINFO=$ZSCALER_DIR/zscalerCAbundle.pem" "$HOME/.zshrc"
 }
 
+@test "profile update keeps the last line of a profile without a final newline" {
+  printf 'alias x=y' > "$HOME/.zshrc"
+  cp "$HOME/.zshrc" "$HOME/original-profile"
+
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --dry-run --profile
+  [ "$status" -eq 0 ]
+  cmp "$HOME/.zshrc" "$HOME/original-profile"
+
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  grep -qxF "alias x=y" "$HOME/.zshrc"
+  grep -qxF "export SSL_CERT_FILE=$ZSCALER_DIR/zscalerCAbundle.pem" "$HOME/.zshrc"
+  cp "$HOME/.zshrc" "$HOME/first-profile"
+
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  cmp "$HOME/.zshrc" "$HOME/first-profile"
+}
+
+@test "profile update changes nothing when every variable is set and there is no final newline" {
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  printf 'alias x=y' >> "$HOME/.zshrc"
+  cp "$HOME/.zshrc" "$HOME/first-profile"
+
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  cmp "$HOME/.zshrc" "$HOME/first-profile"
+}
+
+@test "profile update is not fooled by comments or longer variable names" {
+  local script name
+  script="$(script_with_test_homebrew)"
+  make_azure_cli opt/homebrew/Caskroom 2.94.1 "Mock CA Bundle"
+  for name in SSL_CERT_FILE REQUESTS_CA_BUNDLE; do
+    printf '%s\n' "# export $name=/old" "  #export $name=/old" "export NIX_$name=/n"
+  done > "$HOME/.zshrc"
+
+  run env SHELL="/bin/zsh" "$script" --azure-cli --profile
+  [ "$status" -eq 0 ]
+  grep -qxF "export SSL_CERT_FILE=$ZSCALER_DIR/zscalerCAbundle.pem" "$HOME/.zshrc"
+  grep -qxF "export REQUESTS_CA_BUNDLE=$ZSCALER_DIR/azure-cacert.pem" "$HOME/.zshrc"
+}
+
+@test "profile update leaves variables that are already set" {
+  local line
+  for line in 'SSL_CERT_FILE=/a' '  export SSL_CERT_FILE=/a' '[ -d x ] && export SSL_CERT_FILE=/a'; do
+    printf '%s\n' "$line" > "$HOME/.zshrc"
+    run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Environment variable SSL_CERT_FILE already exists"* ]]
+    [ "$(grep -cF "SSL_CERT_FILE=" "$HOME/.zshrc")" -eq 1 ]
+  done
+}
+
+@test "profile update ignores a variable named in a comment at the end of a line" {
+  local line
+  for line in 'alias a=b # was export SSL_CERT_FILE=/old' "alias a='b # c' # don't export SSL_CERT_FILE=/old" \
+    'export A=${B#x} # was export SSL_CERT_FILE=/old' 'A=a#b # was export SSL_CERT_FILE=/old' \
+    ': $# # was export SSL_CERT_FILE=/old' 'A=a\ #b # was export SSL_CERT_FILE=/old' \
+    "A='b'#c # was export SSL_CERT_FILE=/old" 'A=b;# was export SSL_CERT_FILE=/old' \
+    'A="$(echo b)" # was export SSL_CERT_FILE=/old' 'A="$B ${C}" # was export SSL_CERT_FILE=/old' \
+    "A=\$'b\\' # c' # was export SSL_CERT_FILE=/old" 'A="b$" # was export SSL_CERT_FILE=/old'; do
+    printf '%s\n' "$line" > "$HOME/.zshrc"
+    run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+    [ "$status" -eq 0 ]
+    grep -qxF "$line" "$HOME/.zshrc"
+    grep -qxF "export SSL_CERT_FILE=$ZSCALER_DIR/zscalerCAbundle.pem" "$HOME/.zshrc"
+  done
+}
+
+@test "profile update leaves variables set on a line which also has a # or a comment" {
+  local line
+  for line in 'export SSL_CERT_FILE=/a # note' "PS1='a # '; export SSL_CERT_FILE=/a" \
+    'PS1="a \" # "; export SSL_CERT_FILE=/a' 'echo $# ; export SSL_CERT_FILE=/a' \
+    'A="$(echo "b # c")"; export SSL_CERT_FILE=/a' 'A="`echo "b # c"`"; export SSL_CERT_FILE=/a' \
+    'A="${B:-"b # c"}"; export SSL_CERT_FILE=/a' 'A=${B:-b # c}; export SSL_CERT_FILE=/a' \
+    "A=\$'b\\' # c'; export SSL_CERT_FILE=/a"; do
+    printf '%s\n' "$line" > "$HOME/.zshrc"
+    run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Environment variable SSL_CERT_FILE already exists"* ]]
+    [ "$(grep -cF "SSL_CERT_FILE=" "$HOME/.zshrc")" -eq 1 ]
+  done
+}
+
+@test "profile update is safe to repeat when the profile holds a NUL byte" {
+  printf 'alias x=y\n\000' > "$HOME/.zshrc"
+
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  grep -aqxF "export SSL_CERT_FILE=$ZSCALER_DIR/zscalerCAbundle.pem" "$HOME/.zshrc"
+  cp "$HOME/.zshrc" "$HOME/first-profile"
+
+  run env SHELL="/bin/zsh" ./zscaler-mac.sh --profile
+  [ "$status" -eq 0 ]
+  cmp "$HOME/.zshrc" "$HOME/first-profile"
+}
+
 # Integration tests
 @test "script completes successfully with profile option in dry run" {
   run ./zscaler-mac.sh --dry-run --profile
@@ -324,6 +423,28 @@ make_azure_cli() {
   run ./zscaler-mac.sh --invalid-option
   [ "$status" -eq 0 ]  # Now exits with 0 even on errors
   [[ "$output" =~ "Unknown option" ]]
+}
+
+# Tests for the pre-commit hook
+# Run with /bin/bash: on macOS that is Bash 3.2, where an empty array counts as unset
+@test "pre-commit hook accepts a commit without shell scripts" {
+  mock_command "shellcheck"
+
+  run env -u ZSCALER_SKIP_HOOKS /bin/bash scripts/hooks/check-staged-shell.sh --execute _test/zscaler-mac.bats
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"0 blocking shell file(s), 1 advisory test file(s)"* ]]
+
+  run env -u ZSCALER_SKIP_HOOKS /bin/bash scripts/hooks/check-staged-shell.sh --execute
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"no staged shell files"* ]]
+}
+
+@test "pre-commit hook still fails on shellcheck findings in a script" {
+  mock_command "shellcheck" 1
+
+  run env -u ZSCALER_SKIP_HOOKS /bin/bash scripts/hooks/check-staged-shell.sh --execute zscaler-mac.sh
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"zscaler-mac.sh: fix shellcheck findings before committing"* ]]
 }
 
 # Tests for the pre-push gate
