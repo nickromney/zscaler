@@ -6,7 +6,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib.sh"
 
 hook_parse_execute_flag "$@"
-set -- "${HOOK_ARGS[@]}"
+# macOS Bash 3.2 treats an empty array as unset, hence the ${array[@]+...} form
+set -- ${HOOK_ARGS[@]+"${HOOK_ARGS[@]}"}
 
 if hook_skip_requested; then
   hook_print_skip_and_exit
@@ -39,7 +40,7 @@ fi
 failed=0
 cd "${HOOKS_REPO_ROOT}"
 
-for file in "${shell_files[@]}"; do
+for file in ${shell_files[@]+"${shell_files[@]}"}; do
   if ! shellcheck -x "${file}"; then
     hook_fail "${file}: fix shellcheck findings before committing"
     failed=1

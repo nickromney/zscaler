@@ -193,12 +193,36 @@ append_file() {
   fi
 }
 
+# Does the profile set this variable? Comments and longer names do not count.
+profile_sets() {
+  local env_var="$1"
+  local profile="$2"
+
+  # What may come before a comment: whole words, whose quotes are all closed.
+  # A # inside a word does not start a comment. A line with nested quotes or brackets,
+  # such as "$(echo "a")", is kept whole, so a variable set on it still counts.
+  local plain="[^{}()\`\"'\\]*"
+  local expansion="[$][{]${plain}[}]|\`${plain}\`"
+  local single_quoted="'[^']*'|[$]'([^'\\]|\\\\.)*'"
+  local double_quoted="\"([^\$\`\"\\]|\\\\.|[$][^({\`\"\\]|[$][(]${plain}[)]|$expansion)*[$]?\""
+  local unquoted="[^[:space:];&|#\$\`\"'\\]|\\\\.|[$][^[:space:]{\`\"'\\]|$expansion"
+  local before_comment="([[:space:];&|]|($unquoted|$single_quoted|$double_quoted)#*)*[[:space:];&|]"
+
+  # Read bytes (LC_ALL=C, grep -a), as a profile may hold some that are not text
+  LC_ALL=C sed -E "s/^($before_comment)?#.*/\\1/" "$profile" |
+    LC_ALL=C grep -aqE "(^|[^A-Za-z0-9_])$env_var="
+}
+
 append_profile_export() {
   local env_var="$1"
   local value="$2"
   local profile="$3"
   local msg="$4"
 
+  # Do not join the export to a last line that has no newline
+  if [[ $DRY_RUN -eq 0 && -s "$profile" && $(tail -c1 "$profile" | wc -l) -eq 0 ]]; then
+    append_line "" "$profile"
+  fi
   append_line "$(format_profile_export "$env_var" "$value")" "$profile" "$msg"
 }
 
@@ -288,7 +312,7 @@ if [[ $UPDATE_PROFILE -eq 1 ]]; then
   if [[ -n "$PROFILE" ]]; then
     # Add environment variables
     for env_var in "${ENV_NAMES[@]}"; do
-      if grep -qF "$env_var=" "$PROFILE"; then
+      if profile_sets "$env_var" "$PROFILE"; then
         echo "Environment variable $env_var already exists in $PROFILE"
       else
         append_profile_export "$env_var" "$ZSCALER_BUNDLE" "$PROFILE" "Added environment variable $env_var to $PROFILE"
@@ -297,7 +321,7 @@ if [[ $UPDATE_PROFILE -eq 1 ]]; then
 
     # Handle REQUESTS_CA_BUNDLE specially for Azure CLI
     if [[ $INSTALL_AZURE -eq 1 ]]; then
-      if grep -qF "REQUESTS_CA_BUNDLE=" "$PROFILE"; then
+      if profile_sets "REQUESTS_CA_BUNDLE" "$PROFILE"; then
         echo "Environment variable REQUESTS_CA_BUNDLE already exists in $PROFILE"
       else
         append_profile_export "REQUESTS_CA_BUNDLE" "$AZURE_BUNDLE" "$PROFILE" "Added environment variable REQUESTS_CA_BUNDLE for Azure CLI to $PROFILE"

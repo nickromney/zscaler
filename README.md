@@ -33,9 +33,8 @@ which had installed the binary into `/opt/homebrew/bin/az`
 From Sergio Pereira:
 
 - [zscaler-cert-app-store](https://github.com/sergitopereira/zscaler-cert-app-store) which uses Python
-- [certuploader](https://github.com/sergitopereira/certuploader) which uses a single compiled Go binary, and also contains two certificates
-  - [ZscalerRootCertificate.crt](https://github.com/sergitopereira/certuploader/blob/main/cert/ZscalerRootCertificate.crt)
-  - [certBundle.pem](https://github.com/sergitopereira/certuploader/blob/main/cert/certBundle.pem)
+- [certuploader](https://github.com/sergitopereira/certuploader) which uses a single compiled Go binary
+  (it also contains certificates; take yours from your IT department instead, as described [below](#a-process-which-worked-for-me))
 
 From Azure:
 
@@ -107,12 +106,32 @@ gh workflow run test.yml
 mkdir -p $HOME/.zscalerCerts
 ```
 
-Download the certificates from (internal) documentation into
+Download the certificates from your organization's (internal) IT documentation into
 
 - $HOME/.zscalerCerts/ZscalerRootCertificate.crt
 - $HOME/.zscalerCerts/zscalerCAbundle.pem
 
-Use certificates from your organization's IT documentation wherever possible. If you do not have an IT-provided source, you can download the certificates from [Sergio Pereira's certuploader repo](https://github.com/sergitopereira/certuploader/tree/main/cert); verify the certificate fingerprint against a trusted source before installing it, then place the files in `$HOME/.zscalerCerts` and ensure the names are correct (rename `certBundle.pem` as `zscalerCAbundle.pem`).
+`zscalerCAbundle.pem` becomes the full list of authorities that curl, git, the AWS CLI and others trust, so do not use a copy from anywhere else.
+
+If the documentation has no root certificate, and your organization manages your Mac, you can export the one it installed:
+
+```shell
+security find-certificate -c "Zscaler Root CA" -p /Library/Keychains/System.keychain > "$HOME/.zscalerCerts/ZscalerRootCertificate.crt"
+```
+
+Ask IT to confirm the fingerprint of the root certificate. The file must be in PEM form (text which starts with `-----BEGIN CERTIFICATE-----`):
+
+```shell
+openssl x509 -noout -fingerprint -sha256 -in "$HOME/.zscalerCerts/ZscalerRootCertificate.crt"
+```
+
+If IT does not provide a bundle, build it from the list which comes with macOS and that root certificate:
+
+```shell
+cat /etc/ssl/cert.pem "$HOME/.zscalerCerts/ZscalerRootCertificate.crt" > "$HOME/.zscalerCerts/zscalerCAbundle.pem"
+```
+
+Earlier versions of this README suggested downloading both files from a third-party GitHub repository, and checking only one fingerprint. That was wrong: it did not check the bundle, and the bundle decides what your tools trust. If you did that, replace both files as above, then run `./zscaler-mac.sh --azure-cli` again if you use it, because the Azure CLI bundle contains a copy of the root certificate.
 
 ```shell
 ./zscaler-mac.sh --azure-cli --dry-run
@@ -131,6 +150,13 @@ You can choose to run the script above with the `--profile` flag
 ```shell
 ./zscaler-mac.sh --azure-cli --profile
 ```
+
+Variables which the profile already sets are left as they are.
+
+Earlier versions got two things wrong here, while reporting success. If you used one, check your profile:
+
+- If the profile did not end in a newline, `export SSL_CERT_FILE=...` was joined to its last line, which broke both. Running the script again usually does not repair this; split the line by hand.
+- An export in a comment, or a longer name such as `NIX_SSL_CERT_FILE`, counted as the variable being set, so its export was left out. Running the script again adds it. A comment after nested quotes or brackets, as in `A="$(echo "b")" # export SSL_CERT_FILE=...`, still counts; move such a comment to its own line first.
 
 Or if you need to have a profile file which works on machines which may not have Zscaler certs, you may wish to use this block
 
